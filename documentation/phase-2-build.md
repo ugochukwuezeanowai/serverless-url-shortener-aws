@@ -88,3 +88,40 @@ The median moved by about 2 ms. One request out of the 50 took 1,039 ms. It was 
 - **Authorization checked twice.** API Gateway rejects a missing or invalid token before the function runs, and the list function also refuses a request that has no user ID.
 - **WAF pack built by hand, not a bundle.** The console offered bundled rule packs and AWS's own on-screen estimates were about $58 to $59 and $43 to $44 per 10 million requests a month for the two bundles, against about $11 for building the pack from chosen rules. Only a rate limit was needed, so the pack contains that one rule. The real cost of the pack will be measured in Cost Explorer at the end.
 - **Limit of 100 per minute per address.** A person clicking links never gets near it, and it is low enough to demonstrate with a short test.
+
+## Stage 3: front end on S3 and CloudFront
+
+**Result:** a signed-in user can create a short link and see their link list from a web page served by CloudFront, with the storage bucket kept fully private. Checked in a browser: sign in, create a link, the list shows it, and the short link redirects.
+
+### What was built
+
+| Piece | Settings |
+|---|---|
+| S3 bucket | Private, Block Public Access on. Holds `index.html` and `config.js` |
+| CloudFront distribution `shortener-web` | Pay-as-you-go plan, origin is the private bucket, access through origin access control (OAC), default root object `index.html`, default cache settings, no WAF on this distribution |
+| `frontend/index.html` | One static page, no libraries. Signs in by calling the Cognito endpoint directly, keeps the token in memory only, calls the API with the token in the `Authorization` header |
+| `frontend/config.js` | Holds the API address and Cognito app client ID. Not committed. `frontend/config.example.js` shows the shape |
+| CORS on `/links` | Allows `GET`, `POST`, `OPTIONS` and the `Content-Type` and `Authorization` headers, deployed to `prod` |
+
+### Tests
+
+| Test | Result |
+|---|---|
+| Open the CloudFront address with no file name | Sign-in page loads, so the default root object and OAC work |
+| Sign in from the page | Succeeds, link list appears |
+| Create a link from the page | New link appears in the list |
+| Open the new short link | Redirects (`302`) to the original address |
+| Click count after a redirect | Still 0, as expected: click counting is stage 4 |
+
+### Problems and fixes
+
+- **The browser needs CORS.** The page and the API are on different addresses, and the page sends an `Authorization` header, so the browser sends a preflight `OPTIONS` request first. CORS had to be enabled on `/links` and the stage redeployed. The Lambda functions already return an `Access-Control-Allow-Origin` header on the real requests.
+
+### Design choices made in this stage
+
+- **Private bucket behind CloudFront (OAC).** The bucket is never public. Only the distribution can read it.
+- **No framework, no libraries.** One small file has no dependencies to patch and nothing to build.
+- **Token kept in memory only.** It is never written to browser storage, so a page reload signs the user out. That is a deliberate trade for a smaller attack surface.
+- **Page text is set with `textContent`, links are checked for http or https, and links open with `rel="noopener noreferrer"`.** This blocks script injection through a stored link and `javascript:` addresses.
+- **Config split out of the page.** Deployment-specific values live in `config.js`, which is not committed, so the repo contains no API address or client ID.
+- **No WAF on the CloudFront distribution.** The API already has the rate limit. CloudFront's own protection would add a per-request cost for a page that only serves one static file.
