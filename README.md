@@ -1,6 +1,6 @@
 # Serverless URL shortener on AWS
 
-**Status:** Phase 1 (design) is complete. Nothing is built yet. Measured results will be added here, in a result line at the top, as each stage is finished.
+**Status:** Phase 2 (build in the console) is in progress. Stages 1 and 2 are built and tested: links are created by signed-in users and followed by anyone, and WAF blocks one address above 100 requests a minute. Measured results are in [the build notes](documentation/phase-2-build.md). The result line for the whole project will be added here when it is finished.
 
 A URL shortener with no servers to manage, built on AWS in ca-central-1. A signed-in user creates short links, anyone can follow them, every click is counted without slowing the redirect, and once a week the system emails the owner a plain-English report on its own traffic.
 
@@ -22,7 +22,7 @@ Drawn with the AWS Architecture Icons.
 ## Phases
 
 - [x] [Phase 1: architecture design](documentation/phase-1-architecture-design.md)
-- [ ] Phase 2: build in the console, stage by stage
+- [ ] [Phase 2: build in the console, stage by stage](documentation/phase-2-build.md) (stages 1 and 2 done)
 - [ ] Phase 3: CI/CD with GitHub Actions
 - [ ] Phase 4: rebuild with Terraform
 
