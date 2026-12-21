@@ -99,15 +99,20 @@ def facts_text(stats, days):
     return "\n".join(lines)
 
 
-def ask_model(stats, days):
-    """Send only totals and short codes. Returns (text, usage) or (None, None)."""
-    prompt = (
+def build_prompt(stats, days):
+    """The exact text sent to the model: only totals, short codes and referrer names."""
+    return (
         f"Here are the click statistics for a URL shortener over the last {days} days.\n\n"
         + facts_text(stats, days)
         + "\n\nWrite a summary of at most 3 sentences for the owner. "
           "Use only the numbers above. Name the top link by its short code and "
           "give its click count. Do not invent trends, comparisons or advice."
     )
+
+
+def ask_model(stats, days):
+    """Send the prompt. Returns (text, usage) or (None, None)."""
+    prompt = build_prompt(stats, days)
     try:
         resp = BEDROCK.converse(
             modelId=MODEL_ID,
@@ -122,7 +127,9 @@ def ask_model(stats, days):
 
 
 def lambda_handler(event, context):
-    days = int((event or {}).get("days", DEFAULT_DAYS))
+    event = event or {}
+    days = int(event.get("days", DEFAULT_DAYS))
+    dry_run = bool(event.get("dry_run"))  # build the report but do not email it
     now = datetime.now(timezone.utc)
     stats = summarise(read_clicks(day_prefixes(days, now)))
 
@@ -137,11 +144,15 @@ def lambda_handler(event, context):
             body = ("The AI summary was not available this week, "
                     "so here are the plain totals.\n\n" + facts_text(stats, days))
 
-    SNS.publish(
-        TopicArn=TOPIC_ARN,
-        Subject=f"Weekly click report ({now:%Y-%m-%d})",
-        Message=body,
-    )
+    if not dry_run:
+        SNS.publish(
+            TopicArn=TOPIC_ARN,
+            Subject=f"Weekly click report ({now:%Y-%m-%d})",
+            Message=body,
+        )
     result = {"total": stats["total"], "ai_summary": bool(summary), "usage": usage}
-    print("Report sent:", json.dumps(result))
+    print("Report sent:" if not dry_run else "Dry run, nothing sent:", json.dumps(result))
+    if dry_run:
+        # Returned only for the evaluation harness, never written to the log.
+        result = dict(result, summary=summary, days=days, facts=stats)
     return result

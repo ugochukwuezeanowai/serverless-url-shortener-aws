@@ -268,3 +268,58 @@ How an alert is decided:
 - **Counting only new clicks.** Because the window counter sits behind the repeat check, a message delivered twice by the queue does not push a link towards the limit.
 - **The limit is a setting.** Changing it needs no code change. It is 20 for this project, because a short test burst of 30 stays under the 100-a-minute WAF limit.
 - **Extra cost per click.** Each new click now causes one more DynamoDB write. The effect on the bill will be measured in Cost Explorer at the end of the project.
+
+## Stage 7: evaluation harness for the AI summary
+
+### What was built
+
+| Piece | Details |
+|---|---|
+| `evaluation/checks.py` | Six checks written in plain code. Each one compares the summary text with the facts that code counted. No model is used in the checks |
+| `evaluation/evaluate.py` | A command-line runner with three modes: `selftest`, `scenarios` and `live`. It exits with a failure code if any check fails |
+| Report function (updated) | A `dry_run` option. With `{"days": 7, "dry_run": true}` the function builds the report but sends no email, and returns the summary and the counted facts so the harness can check them. A normal run is unchanged and does not return them |
+| Report function (refactored) | The prompt is now built by one function, `build_prompt`, which the real report and the harness both use, so the harness tests exactly what the report sends |
+
+The six checks:
+
+| Check | Passes when |
+|---|---|
+| `total_stated` | the total number of clicks appears in the summary |
+| `top_link_named` | the top link's short code appears in the summary |
+| `top_link_count_stated` | the top link's click count appears in the summary |
+| `no_invented_numbers` | every number in the summary is one of the numbers given to the model |
+| `length_ok` | the summary has at most 3 sentences |
+| `no_invented_trends` | the summary has none of a list of trend, comparison or advice words (increase, compared, should, `%`, "last week" and similar) |
+
+The three modes:
+
+- `selftest` feeds the checks known-good and known-bad summaries and confirms each check passes or fails exactly as expected. It uses no model and no AWS, so it can also run anywhere, including in a build pipeline.
+- `scenarios` asks the model for a summary of five made-up data sets, several times each, and runs the checks on every answer.
+- `live` runs the deployed report function as a dry run on the real click data and checks its summary against the real counts.
+
+### Tests
+
+| Test | Result |
+|---|---|
+| `selftest`: one good summary and five bad ones (wrong total, wrong top link, invented number plus trend wording, too long, advice wording) | All six were judged correctly. Each bad summary failed exactly the checks it should, and the good one failed none. Run on a development machine and again in CloudShell |
+| `scenarios`: 5 data sets (one link; three links with a clear leader; a single click; large numbers with thousands separators, 12,450 clicks over 4 links; all clicks direct), 5 runs each | 25 of 25 summaries passed every check. The model used 3,545 input and 1,684 output tokens in total, about 142 in and 67 out per summary |
+| `live`: dry run of the deployed function on the real click data | Facts: 165 clicks, 1 link (D3vdLAk, 165 clicks), 160 direct and 5 from news.example.org. The summary was two sentences and passed all six checks |
+| Report function after the change | A dry run returned the summary and facts and sent no email. A normal run sent one email and returned no summary field |
+
+The report counts 165 clicks, while the `clicks` field on the link read 166 at the same time. The difference of one was already there in the first report (55 against 56). The most likely cause is a stage 4 test that published two messages with one click ID before the Firehose stream existed: that click was counted in the table and never archived. This was not checked separately. The report's numbers are right for what it measures, the clicks in the S3 files.
+
+### What the checks cannot catch
+
+- A claim in words, such as "the majority of clicks", is not checked, and neither is a number written as a word ("fifty").
+- The trend check is a list of words. A different wording of an invented trend could pass.
+- Only one model has been tested (Amazon Nova Lite, temperature 0), and no data set had a tie for first place.
+- The checks compare the summary with the numbers the report was given. They cannot tell whether those numbers are right. That is covered by the click-counting tests in the earlier stages.
+
+### Design choices made in this stage
+
+- **The checks use no AI.** A check that asked a model whether another model was right would inherit the same kind of error. Plain code gives the same verdict every time.
+- **Test the checks first.** Passing summaries prove little unless the checks are known to fail bad ones, so `selftest` comes first and is part of the harness.
+- **Digits inside a short code are not numbers.** A code such as D3vdLAk contains a "3". The number finder ignores digits that touch letters, so a code is never mistaken for an invented number.
+- **The harness uses the report's own prompt and model call.** It imports the report function's code, so a change to the prompt is tested without a second copy to keep in step.
+- **A dry-run option, not a separate test path.** The live check runs the deployed function itself, so what is tested is what runs every Monday.
+- **A failure code on any failed check.** This lets the harness run unattended later, for example in the GitHub Actions pipeline of phase 3.
