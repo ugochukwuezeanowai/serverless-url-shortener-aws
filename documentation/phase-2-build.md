@@ -125,3 +125,58 @@ The median moved by about 2 ms. One request out of the 50 took 1,039 ms. It was 
 - **Page text is set with `textContent`, links are checked for http or https, and links open with `rel="noopener noreferrer"`.** This blocks script injection through a stored link and `javascript:` addresses.
 - **Config split out of the page.** Deployment-specific values live in `config.js`, which is not committed, so the repo contains no API address or client ID.
 - **No WAF on the CloudFront distribution.** The API already has the rate limit. CloudFront's own protection would add a per-request cost for a page that only serves one static file.
+
+## Stage 4: click events
+
+**Result:** every redirect now produces one click event. In tests, 5 redirects raised a link's click count from 1 to 6, two identical messages were counted once, a malformed message landed in the dead-letter queue after its retries, and the raw records reached S3 holding only the short code, a timestamp and the referring site name. The median redirect time rose from about 53 ms to about 73 ms.
+
+### What was built
+
+| Piece | Settings |
+|---|---|
+| SNS topic `click-events` | Standard. The redirect publishes one message per click |
+| SQS queue `click-counter-queue` | Visibility timeout 60 seconds. After 3 failed receives a message moves to the dead-letter queue |
+| SQS queue `click-counter-dlq` | Dead-letter queue, messages kept 14 days |
+| SNS to SQS subscription | Raw message delivery on, so the counter receives the click data without the SNS wrapper |
+| Table `click-dedupe` | Partition key `clickId`, on-demand. TTL attribute `expiresAt` removes each entry after 24 hours |
+| Lambda `shortener-count-clicks` | Python, arm64, 10-second timeout. Triggered by the queue, batch size 10, reports failed messages one by one. In one all-or-nothing DynamoDB transaction it records the click ID in `click-dedupe` (refusing a repeat) and adds 1 to `clicks` on the link |
+| IAM policy for the counter | `PutItem` on `click-dedupe`, `UpdateItem` on `links`, and receive, delete and read-attributes on the one queue (see `iam/`) |
+| Firehose stream `click-events-to-s3` | Direct put, writing to a private S3 bucket under `clicks/year=/month=/day=/`. Buffer 1 MiB or 60 seconds, GZIP |
+| SNS to Firehose subscription | Raw message delivery on, through a role that SNS can assume and that may only put records on that one stream (see `iam/`) |
+| Redirect Lambda | After a successful lookup it publishes the click event, then returns the `302`. New permission: `sns:Publish` on the one topic |
+
+A click event holds four fields: a random click ID, the short code, a UTC timestamp and the referring site name (host only, or `direct`). It never holds an IP address, the full referring address or a query string.
+
+### Tests
+
+| Test | Result |
+|---|---|
+| Two identical messages (same click ID) published to the topic | `clicks` went from 0 to 1, and `click-dedupe` held 1 entry |
+| 5 redirects with a referring site set | Five `302` responses. `clicks` went from 1 to 6 within 20 seconds |
+| Raw records in S3 | One compressed file about a minute later, holding 5 lines. Each line has `clickId`, `code`, `ts` and `referrer`. The referrer was the site name only, although the test request carried a path and a query string |
+| Malformed message sent straight to the queue | After the retries it was in the dead-letter queue (1 message) |
+
+Redirect speed over 50 sequential requests, before and after click events (one run each):
+
+| | Fastest | Median | 95th percentile | Slowest |
+|---|---|---|---|---|
+| Before click events | 37 ms | 53 ms | 59 ms | 742 ms |
+| With click events | 53 ms | 73 ms | 174 ms | 499 ms |
+
+The median rose by about 20 ms, because the redirect now waits for the SNS publish before answering. The 95th percentile moved more, but each row is a single run of 50 requests, so it is reported as seen and will be re-measured at the end of the project.
+
+### Problems and fixes
+
+- **Firehose was not available on the free account plan.** Opening the Firehose console sent the account to a setup page that listed free-plan limits. The account was upgraded to a paid plan, and a monthly budget alert was added.
+- **The first Firehose attempts failed.** The first one failed because the console had opened in the wrong region (US East) after the upgrade. The second failed with "unable to assume role", because the role Firehose had just created was not usable yet. Waiting a minute and retrying worked.
+- **The console could not create the role SNS needs to write to Firehose.** The role was created by hand in IAM with a trust policy for SNS and a policy limited to `PutRecord` and `PutRecordBatch` on the one stream.
+
+### Design choices made in this stage
+
+- **SNS fan-out.** One published event feeds two independent consumers: the counter and the archive. Either can fail or be changed without touching the redirect.
+- **Counted once even with repeats.** SQS can deliver a message more than once. The transaction writes the click ID first and refuses a second write, so a repeat changes nothing.
+- **Bad messages are kept, not lost.** A message that fails 3 times goes to the dead-letter queue for 14 days, where it can be inspected, and it does not block the rest of the batch.
+- **The click event is best-effort.** The redirect uses a 1-second connect timeout, a 2-second read timeout and a single attempt. If SNS is slow or down, the person still gets their redirect, and the cost is one click that goes uncounted. The trade is deliberate: following a link matters more than counting it.
+- **A newline after each event.** Firehose joins records together, so each event ends with a line break to keep one record per line in the S3 files.
+- **Privacy by what is stored.** Only the site name of the referrer is kept, and no IP address is recorded anywhere.
+- **Possible later change.** Moving the publish off the redirect's request path would remove the extra 20 ms, at the cost of another moving part. It is left as is for now.
