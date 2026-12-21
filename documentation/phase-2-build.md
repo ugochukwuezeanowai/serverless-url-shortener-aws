@@ -227,3 +227,44 @@ The wording of the summary was different between the first manual run and the sc
 - **The model name is a setting.** Changing the model is a change to one environment variable, with no code change.
 - **A small, cheap model.** The task is to restate a few numbers in a sentence or two. A harness in stage 7 checks the result, so a larger model is not needed for this job. The cost per report will be measured in Cost Explorer and written here at the end of the project. No price is stated until then.
 - **Send only what the summary needs.** The model gets counts, short codes and referring site names. Nothing that identifies a person leaves the account.
+
+## Stage 6: real-time spike alert
+
+### What was built
+
+| Piece | Details |
+|---|---|
+| Table `click-buckets` | Partition key `bucketKey` (the short code, `#`, then the start of a 5-minute window as a Unix time), on-demand. TTL attribute `expiresAt` is set to one hour after the window starts, so old counters remove themselves |
+| SNS topic `spike-alerts` | Standard topic with one email subscription, confirmed from the inbox. The address is not stored in this repository |
+| Lambda `shortener-count-clicks` (updated) | After a click is counted, the function adds 1 to that link's counter for the current 5-minute window. When the counter reaches the limit, one email is sent for that window |
+| Settings (environment variables) | `SPIKE_TOPIC_ARN` and `SPIKE_THRESHOLD`. The limit is set to 20 clicks in 5 minutes. The topic value is not stored in this repository |
+| IAM policy for the counter (updated) | Adds `dynamodb:UpdateItem` on `click-buckets` and `sns:Publish` on `spike-alerts` (see `iam/`) |
+
+How an alert is decided:
+
+1. The counter's existing transaction runs first. Only a click that is new, and whose link exists, goes on to the next step, so a repeated click never counts twice.
+2. The function adds 1 to the counter `code#window start` and reads the new value back.
+3. If the value is below the limit, nothing more happens.
+4. If it is at or above the limit, the function tries to set an `alerted` marker on that counter, and only succeeds if no marker exists yet. Only the call that sets the marker sends the email.
+5. Any failure in steps 2 to 4 is logged and ignored. The click has already been counted.
+6. With no topic configured, steps 2 to 4 are skipped and the function only counts clicks, as in stage 4.
+
+### Tests
+
+| Test | Result |
+|---|---|
+| Logic with stand-in data (limit set to 3) | Eight checks passed: no alert below the limit; one alert at the limit, even with more clicks in the same window; a repeated click changes nothing; the next window alerts again; another link has its own counter; a failure in the counter table or in SNS does not stop the click from being counted (all 18 clicks counted); with no topic set, only counting happens. This ran outside AWS with fake clients |
+| Burst of 30 redirects to one link in one window | Thirty `302` responses. The link's `clicks` total went from 56 to 86, exactly 30 more. One email arrived, "Click spike on link", saying the link reached 20 clicks in its window. The counter item held `clicks` 30, `alerted` true, and an `expiresAt` one hour after the window start |
+| A second burst of 30 in the same window | No second email. The counter item for that window held `clicks` 60 and `alerted` true |
+| Next window, 19 clicks | No email, and the counter item had no `alerted` marker |
+| Next window, the 20th click | One email, saying the link reached 20 clicks between 12:10 and 12:15 UTC. The item held `clicks` 20 and `alerted` true |
+| Totals after all the bursts | Three alert emails in the inbox, one per window and no more. The link's `clicks` total was 166: the 86 from before plus 30, 30, 19 and 1. The new code did not change the stage 4 count |
+
+### Design choices made in this stage
+
+- **Fixed 5-minute windows, one counter per link per window.** A counter is one small item, found directly by its key. A burst of clicks that straddles the edge between two windows is split between them, so it could stay under the limit in both. A sliding window would catch that case, at the cost of more writes and more code. The fixed window was chosen as the simpler design.
+- **At most one email per link per window.** The marker is set with a condition, so two copies of the function running at once cannot both send. The marker is set before the email is sent. If the email fails, that window's alert is lost and logged, which was chosen over the risk of sending repeats.
+- **The alert never stops a click from being counted.** The window counter is updated after the counting transaction, outside it. If the function stopped between the two, a retry would be recognised as a repeat and skipped, so a window counter could be one short. The alert limit is approximate. The `clicks` total on the link stays exact.
+- **Counting only new clicks.** Because the window counter sits behind the repeat check, a message delivered twice by the queue does not push a link towards the limit.
+- **The limit is a setting.** Changing it needs no code change. It is 20 for this project, because a short test burst of 30 stays under the 100-a-minute WAF limit.
+- **Extra cost per click.** Each new click now causes one more DynamoDB write. The effect on the bill will be measured in Cost Explorer at the end of the project.

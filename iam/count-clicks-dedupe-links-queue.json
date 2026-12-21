@@ -14,6 +14,12 @@
       "Resource": "arn:aws:dynamodb:ca-central-1:*:table/links"
     },
     {
+      "Sid": "CountClicksPerWindow",
+      "Effect": "Allow",
+      "Action": "dynamodb:UpdateItem",
+      "Resource": "arn:aws:dynamodb:ca-central-1:*:table/click-buckets"
+    },
+    {
       "Sid": "ReadQueue",
       "Effect": "Allow",
       "Action": [
@@ -22,6 +28,12 @@
         "sqs:GetQueueAttributes"
       ],
       "Resource": "arn:aws:sqs:ca-central-1:*:click-counter-queue"
+    },
+    {
+      "Sid": "SendSpikeAlert",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "arn:aws:sns:ca-central-1:*:spike-alerts"
     }
   ]
 }
