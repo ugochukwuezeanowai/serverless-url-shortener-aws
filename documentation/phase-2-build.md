@@ -180,3 +180,50 @@ The median rose by about 20 ms, because the redirect now waits for the SNS publi
 - **A newline after each event.** Firehose joins records together, so each event ends with a line break to keep one record per line in the S3 files.
 - **Privacy by what is stored.** Only the site name of the referrer is kept, and no IP address is recorded anywhere.
 - **Possible later change.** Moving the publish off the redirect's request path would remove the extra 20 ms, at the cost of another moving part. It is left as is for now.
+
+## Stage 5: weekly AI report
+
+### What was built
+
+| Piece | Details |
+|---|---|
+| SNS topic `weekly-report` | Standard topic with one email subscription, confirmed from the inbox. The address is not stored in this repository |
+| Lambda `shortener-weekly-report` | Python, arm64, 60-second timeout. Reads the last N days of click files from S3, counts them in plain code, asks a model for a short summary, and publishes the email through SNS |
+| Settings (environment variables) | `CLICKS_BUCKET`, `REPORT_TOPIC_ARN` and `MODEL_ID`. The values are not stored in this repository |
+| IAM policy for the report function | List and read on the `clicks/` part of the one bucket, `bedrock:InvokeModel` on the one inference profile and its model, and `sns:Publish` on the one topic (see `iam/`; the bucket name in the file is a placeholder) |
+| Model | Amazon Nova Lite, called through the Canada inference profile `ca.amazon.nova-lite-v1:0`, 200 tokens at most, temperature 0 |
+| EventBridge schedule `weekly-click-report` | `cron(0 8 ? * MON *)` in the Africa/Lagos time zone, invoking the function with `{"days": 7}`. Retry policy: 2 retries, 24-hour maximum event age |
+
+How a report is made:
+
+1. The function lists the S3 files for each of the last 7 days (UTC, today included) and reads every line.
+2. Plain code counts the clicks. A click ID seen twice is counted once, because the click pipeline can deliver an event more than once.
+3. The model receives the total, the number of links clicked, the top 5 short codes with their counts, and the top 3 referring site names. It does not receive full links, user IDs or addresses.
+4. The email is the model's summary (at most 3 sentences), then a block headed "The numbers" that code wrote from the same counts. The numbers are therefore right even if the summary is not.
+5. If the model call fails for any reason, the email still goes out with a line saying the summary was not available, followed by the same numbers block.
+
+### Tests
+
+| Test | Result |
+|---|---|
+| Counting logic with stand-in data (9 lines, one a repeat of another click ID) | Counted 8, in the right order. Model call succeeded and failed in turn, and both paths produced an email body. This ran outside AWS with fake clients |
+| Manual run with `{"days": 7}` | Succeeded. `total` was 55 (the 50 timing requests plus the 5 requests with a referring site from stage 4). The model was used: 121 input tokens, 60 output tokens. The email arrived at 10:59 |
+| The model's summary against the numbers | It said 55 clicks in total, link D3vdLAk with 55, 50 clicks direct and 5 from news.example.org. All match the numbers block |
+| Scheduled run | The schedule was first set to fire a few minutes after creation. The email arrived at 11:20, on time. It was then changed to Mondays at 08:00, and the next run shows as Monday 28 December 2026 at 08:00 |
+| Model failure, live | `MODEL_ID` was set to a name that does not exist. The function still succeeded, with `ai_summary` false and no token usage. The email arrived at 11:57 starting "The AI summary was not available this week, so here are the plain totals", with the same numbers. The run took 927.64 ms and was billed for 1,228 ms |
+
+The wording of the summary was different between the first manual run and the scheduled run, while the numbers were identical. The summary text cannot be compared word for word, so stage 7 checks the numbers in it and not its phrasing.
+
+### Problems and fixes
+
+- **Claude Haiku 5.5 would not run from this account.** Every call returned "not available for this account". The model's agreement status was `NOT_AVAILABLE`, and creating the agreement from the command line moved it to `AVAILABLE`, but calls still failed. The cause was not found. Amazon Nova Lite through the Canada profile worked on the first try, so the report uses that.
+- **The first fallback test failed with `KeyError: 'MODEL_ID'`.** The variable's name had been changed instead of its value, so the function could not find it. The function reads its settings at start-up on purpose, so a missing setting stops the run with a clear error and does not send a report built on a guess. Restoring the name fixed it.
+
+### Design choices made in this stage
+
+- **Code counts, the model only writes.** The model never sees raw data and never does arithmetic. Every number in the email comes from code.
+- **Counting from the S3 click files, not from the `clicks` field.** The `clicks` field is a running total with no time window, while the files carry a timestamp for each click, so a 7-day window is possible. The click ID check keeps a repeated event from counting twice.
+- **The numbers block is always sent.** It is the part of the email that can be trusted, and the stage 7 checks compare the summary against it.
+- **The model name is a setting.** Changing the model is a change to one environment variable, with no code change.
+- **A small, cheap model.** The task is to restate a few numbers in a sentence or two. A harness in stage 7 checks the result, so a larger model is not needed for this job. The cost per report will be measured in Cost Explorer and written here at the end of the project. No price is stated until then.
+- **Send only what the summary needs.** The model gets counts, short codes and referring site names. Nothing that identifies a person leaves the account.

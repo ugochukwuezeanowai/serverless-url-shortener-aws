@@ -1,0 +1,34 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListClickRecords",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::YOUR-CLICKS-BUCKET",
+      "Condition": { "StringLike": { "s3:prefix": "clicks/*" } }
+    },
+    {
+      "Sid": "ReadClickRecords",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::YOUR-CLICKS-BUCKET/clicks/*"
+    },
+    {
+      "Sid": "InvokeModelThroughCanadaProfile",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": [
+        "arn:aws:bedrock:ca-central-1:*:inference-profile/ca.amazon.nova-lite-v1:0",
+        "arn:aws:bedrock:ca-central-1::foundation-model/amazon.nova-lite-v1:0",
+        "arn:aws:bedrock:ca-west-1::foundation-model/amazon.nova-lite-v1:0"
+      ]
+    },
+    {
+      "Sid": "SendReport",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "arn:aws:sns:ca-central-1:*:weekly-report"
+    }
+  ]
+}
