@@ -80,3 +80,50 @@ jobs:
             --distribution-id "${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }}" \
             --paths "/*" \
             --query "Invalidation.Status" --output text
+
+smoke-test:
+    name: Smoke test the live system
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      API_URL: ${{ secrets.API_URL }}
+      CLIENT_ID: ${{ secrets.COGNITO_CLIENT_ID }}
+      TEST_EMAIL: ${{ secrets.SMOKE_TEST_EMAIL }}
+      TEST_PASSWORD: ${{ secrets.SMOKE_TEST_PASSWORD }}
+    steps:
+      - name: Sign in, create a link and follow it
+        run: |
+          set -euo pipefail
+
+          # 1. The API must refuse a request with no sign-in.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API_URL/links")
+          [ "$code" = "401" ] || { echo "FAIL  expected 401 without a token, got $code"; exit 1; }
+          echo "ok  request without a token is refused (401)"
+
+          # 2. Sign in as the dedicated test user.
+          TOKEN=$(curl -sS -X POST "https://cognito-idp.${AWS_REGION}.amazonaws.com/" \
+            -H "Content-Type: application/x-amz-json-1.1" \
+            -H "X-Amz-Target: AWSCognitoIdentityProviderService.InitiateAuth" \
+            -d "$(jq -n --arg id "$CLIENT_ID" --arg u "$TEST_EMAIL" --arg p "$TEST_PASSWORD" \
+                 '{AuthFlow:"USER_PASSWORD_AUTH",ClientId:$id,AuthParameters:{USERNAME:$u,PASSWORD:$p}}')" \
+            | jq -r '.AuthenticationResult.IdToken // empty')
+          [ -n "$TOKEN" ] || { echo "FAIL  sign-in did not return a token"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          echo "ok  signed in as the test user"
+
+          # 3. Create a short link.
+          target="https://example.com/smoke-test-${GITHUB_RUN_ID}"
+          resp=$(curl -sS -w '\n%{http_code}' -X POST "$API_URL/links" \
+            -H "Authorization: $TOKEN" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg url "$target" '{url:$url}')")
+          status=$(echo "$resp" | tail -n1)
+          [ "$status" = "201" ] || { echo "FAIL  create link returned $status"; exit 1; }
+          short=$(echo "$resp" | sed '$d' | jq -r '.code')
+          echo "ok  link created (201)"
+
+          # 4. Follow it: expect a 302 that points at the original address.
+          out=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url} %{time_total}' "$API_URL/$short")
+          set -- $out
+          [ "$1" = "302" ] || { echo "FAIL  redirect returned $1"; exit 1; }
+          [ "$2" = "$target" ] || { echo "FAIL  redirect pointed to the wrong address"; exit 1; }
+          echo "ok  redirect returns 302 to the right address in $(awk -v t="$3" 'BEGIN{printf "%d", t*1000}') ms"
