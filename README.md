@@ -1,10 +1,10 @@
 # Serverless URL shortener on AWS
 
-**Result:** a URL shortener with no servers to manage that followed 50 of 50 test links in every one of three timed rounds (median 74, 84 and 76 ms), counts every click once, and emails a weekly report written by an AI model whose numbers matched the real totals in 25 of 25 test summaries. All the testing cost about $0.25 in usage at normal prices, 96% of it the web firewall (WAF). The services on the redirect and click path together cost under 1 cent per 1,000 requests.
+**Result:** a URL shortener with no servers to manage that followed 50 of 50 test links in every one of three timed rounds (median 74, 84 and 76 ms), counts every click once, and emails a weekly report written by an AI model whose numbers matched the real totals in 25 of 25 test summaries. All the testing cost about $0.25 in usage at normal prices, 96% of it the web firewall (WAF). The services on the redirect and click path together cost under 1 cent per 1,000 requests. The whole system also rebuilds from code: 78 resources in one `terraform apply` in 3 min 26 s, removed again in 4 min 7 s.
 
 Built on AWS in ca-central-1. A signed-in user creates short links, anyone can follow them, every click is counted without slowing the redirect, and once a week the system emails the owner a plain-English report on its own traffic. A second email warns when one link gets 20 clicks in 5 minutes.
 
-**Status:** the console build and its measurements (Phase 2) and the deploy pipeline (Phase 3) are finished. The Terraform rebuild is next.
+**Status:** all four phases are finished: the design, the console build with its measurements, the deploy pipeline and the Terraform rebuild. The final cleanup of the AWS account is next.
 
 ## Architecture
 
@@ -68,6 +68,19 @@ Every push to `main` that changes code runs a GitHub Actions pipeline ([`deploy.
 
 A deliberately broken commit was stopped by the check before it reached AWS, and the fix reached AWS 47 seconds after it was pushed. The smoke test signs in as a dedicated test user, creates a link and follows it. Details, the problems met and the limits are in the [Phase 3 notes](documentation/phase-3-cicd.md).
 
+## Rebuild with Terraform
+
+The whole system is also written as Terraform code in [`terraform/`](terraform), built as a second copy with every name starting `tf-`. Measured in AWS CloudShell:
+
+| What | Result |
+|---|---|
+| Resources | 78 |
+| Build from nothing, one `terraform apply` | 3 min 26 s |
+| Remove everything, one `terraform destroy` | 4 min 7 s (CloudFront alone is 3 min 44 s) |
+| Check after the rebuild | A smoke-test script passed 4 of 4: sign-in required, link created, redirect correct, click counted once |
+
+The page, the API address and the sign-in settings are wired together by Terraform, so a rebuild gives a working site with no manual step. Details, the problems met and what was not re-tested on the copy are in the [Phase 4 notes](documentation/phase-4-terraform.md).
+
 ## Trade-offs
 
 | Decision | Why | What it costs |
@@ -128,6 +141,7 @@ The [design document](documentation/phase-1-architecture-design.md) is kept as i
 - The redirect median is about 74 ms from inside the same region. Slow outliers of 0.3 to 1.7 s were seen and not explained.
 - The spike alert is approximate near window edges. The click total on each link is exact.
 - The `clicks` field was one higher than the report's count (166 against 165), most likely from an early test click that was counted before the archive existed.
+- On the Terraform copy, the firewall rule, the spike alert and the scheduled email were created but not tested again. Terraform state is a local file, not a shared store.
 - The AI checks cannot catch a wrong claim in words, a number written as a word, or a trend described in unlisted words. See the build notes.
 
 ## Phases
@@ -135,13 +149,14 @@ The [design document](documentation/phase-1-architecture-design.md) is kept as i
 - [x] [Phase 1: architecture design](documentation/phase-1-architecture-design.md)
 - [x] [Phase 2: build in the console, with measurements](documentation/phase-2-build.md)
 - [x] [Phase 3: CI/CD with GitHub Actions](documentation/phase-3-cicd.md)
-- [ ] Phase 4: rebuild with Terraform
+- [x] [Phase 4: rebuild with Terraform](documentation/phase-4-terraform.md)
 
 ## Repository
 
 - `lambda/` the five functions
+- `terraform/` the whole system as code, plus a smoke-test script
 - `.github/workflows/` the check, deploy and smoke-test pipeline
 - `iam/` the permission policy for each function (account number and bucket name are placeholders)
 - `frontend/` the web page
 - `evaluation/` the checks and the runner for the AI summary
-- `documentation/` the design, the build notes, the pipeline notes and the screenshots index
+- `documentation/` the design, the build, pipeline and Terraform notes, and the screenshots index
