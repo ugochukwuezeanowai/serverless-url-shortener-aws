@@ -1,6 +1,6 @@
 # Phase 1: Architecture design
 
-**Status:** design only, nothing is built yet. Every number in this file is a target or an estimate. Each one is replaced by a measured value as the stages are built.
+**Status:** this is the design as written before the build. Every number in this file was a target or an estimate. The measured values are in the [build notes](phase-2-build.md), and the [README](../README.md#what-changed-from-the-design) lists where the build differs from this design.
 
 **Goal:** a URL shortener with no servers to manage. It costs close to nothing when idle, redirects quickly, does not lose click data, and emails the owner a plain-English report on its own traffic every week.
 
