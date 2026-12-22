@@ -81,7 +81,7 @@ jobs:
             --paths "/*" \
             --query "Invalidation.Status" --output text
 
-smoke-test:
+  smoke-test:
     name: Smoke test the live system
     needs: deploy
     runs-on: ubuntu-latest
