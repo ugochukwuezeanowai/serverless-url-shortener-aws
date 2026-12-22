@@ -4,7 +4,7 @@
 
 Built on AWS in ca-central-1. A signed-in user creates short links, anyone can follow them, every click is counted without slowing the redirect, and once a week the system emails the owner a plain-English report on its own traffic. A second email warns when one link gets 20 clicks in 5 minutes.
 
-**Status:** the console build and its measurements are finished (Phase 2). The CI/CD pipeline and the Terraform rebuild are next.
+**Status:** the console build and its measurements (Phase 2) and the deploy pipeline (Phase 3) are finished. The Terraform rebuild is next.
 
 ## Architecture
 
@@ -62,6 +62,12 @@ Screenshots of each stage are in [`screenshots/`](documentation/screenshots.md).
 
 ![AI summary checks](screenshots/stage7-02-scenarios-25-of-25.png)
 
+## Deploy pipeline
+
+Every push to `main` that changes code runs a GitHub Actions pipeline ([`deploy.yml`](.github/workflows/deploy.yml)) of three jobs, each starting only if the one before passed: check the code, deploy to AWS, then smoke-test the live system. The whole run took 47 to 66 seconds. AWS access comes from a role that only this repository's `main` branch can use, with credentials that expire on their own, so no AWS key is stored. The role can only update the five functions, upload the web page and clear the CloudFront cache.
+
+A deliberately broken commit was stopped by the check before it reached AWS, and the fix reached AWS 47 seconds after it was pushed. The smoke test signs in as a dedicated test user, creates a link and follows it. Details, the problems met and the limits are in the [Phase 3 notes](documentation/phase-3-cicd.md).
+
 ## Trade-offs
 
 | Decision | Why | What it costs |
@@ -113,6 +119,7 @@ The [design document](documentation/phase-1-architecture-design.md) is kept as i
 - A WAF rate rule limits each address. Each Lambda function has its own role with one action on one resource (see [`iam/`](iam)).
 - The front-end bucket is private and reachable only through CloudFront. The page keeps the sign-in token in memory only.
 - Click records hold a random ID, the short code, a time and the referring site name. No IP address, user ID or full address is stored, and none goes to the model.
+- Deploys use GitHub's short-lived sign-in. No AWS access key exists, and the deploy role is limited to this repository's `main` branch and to four actions (see [`iam/`](iam)).
 - This repository holds no account number, API address, bucket name or email address. Deployment values live in settings, and `frontend/config.js` is not committed (see `config.example.js`).
 - A redirector can be abused for phishing. Sign-in, the rate limit and no open sign-up are the mitigations. Disabling a single link is not built.
 
@@ -127,13 +134,14 @@ The [design document](documentation/phase-1-architecture-design.md) is kept as i
 
 - [x] [Phase 1: architecture design](documentation/phase-1-architecture-design.md)
 - [x] [Phase 2: build in the console, with measurements](documentation/phase-2-build.md)
-- [ ] Phase 3: CI/CD with GitHub Actions
+- [x] [Phase 3: CI/CD with GitHub Actions](documentation/phase-3-cicd.md)
 - [ ] Phase 4: rebuild with Terraform
 
 ## Repository
 
 - `lambda/` the five functions
+- `.github/workflows/` the check, deploy and smoke-test pipeline
 - `iam/` the permission policy for each function (account number and bucket name are placeholders)
 - `frontend/` the web page
 - `evaluation/` the checks and the runner for the AI summary
-- `documentation/` the design, the build notes and the screenshots index
+- `documentation/` the design, the build notes, the pipeline notes and the screenshots index
