@@ -85,3 +85,18 @@ resource "aws_iam_role_policy" "redirect_read" {
     }]
   })
 }
+
+# redirect: publish one click event per redirect
+resource "aws_iam_role_policy" "redirect_publish" {
+  name = "publish-click-events"
+  role = aws_iam_role.redirect.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "sns:Publish"
+      Resource = aws_sns_topic.click_events.arn
+    }]
+  })
+}

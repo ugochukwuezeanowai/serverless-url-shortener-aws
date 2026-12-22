@@ -15,3 +15,15 @@ variable "lambda_runtime" {
   type        = string
   default     = "python3.13"
 }
+
+variable "alert_email" {
+  description = "Optional. An address for spike alerts (and, later, the weekly report). Leave empty to skip email. Never put it in a file in the repository: pass it with TF_VAR_alert_email."
+  type        = string
+  default     = ""
+}
+
+variable "spike_threshold" {
+  description = "Clicks on one link within 5 minutes that trigger a spike alert."
+  type        = number
+  default     = 20
+}

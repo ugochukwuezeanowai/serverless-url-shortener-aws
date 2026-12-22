@@ -84,7 +84,8 @@ resource "aws_lambda_function" "redirect" {
 
   environment {
     variables = {
-      TABLE_NAME = aws_dynamodb_table.links.name
+      TABLE_NAME      = aws_dynamodb_table.links.name
+      CLICK_TOPIC_ARN = aws_sns_topic.click_events.arn
     }
   }
 
