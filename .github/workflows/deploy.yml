@@ -1,0 +1,82 @@
+name: Check and deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lambda/**"
+      - "frontend/**"
+      - "evaluation/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+# One deploy at a time. A newer push waits for the running one to finish.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ca-central-1
+
+jobs:
+  check:
+    name: Check the code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lambda code compiles
+        run: |
+          for dir in lambda/*/; do
+            python -m py_compile "${dir}lambda_function.py"
+            echo "ok  ${dir}"
+          done
+      - name: AI report checks pass their own self-test
+        run: python evaluation/evaluate.py selftest
+
+  deploy:
+    name: Deploy to AWS
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # lets the job ask AWS for short-lived access
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sign in to AWS with the GitHub trust link
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update the five Lambda functions
+        run: |
+          for dir in lambda/*/; do
+            name="shortener-$(basename "$dir")"
+            (cd "$dir" && zip -q -r "$GITHUB_WORKSPACE/$name.zip" . -x "__pycache__/*")
+            aws lambda update-function-code \
+              --function-name "$name" \
+              --zip-file "fileb://$name.zip" \
+              --query "[FunctionName,LastUpdateStatus]" --output text
+          done
+          for dir in lambda/*/; do
+            aws lambda wait function-updated --function-name "shortener-$(basename "$dir")"
+            echo "updated  shortener-$(basename "$dir")"
+          done
+
+      - name: Upload the front end
+        run: |
+          aws s3 sync frontend "s3://${{ secrets.FRONTEND_BUCKET }}" \
+            --delete \
+            --exclude "config.example.js" \
+            --exclude "config.js"
+
+      - name: Clear the CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }}" \
+            --paths "/*" \
+            --query "Invalidation.Status" --output text
