@@ -50,3 +50,5 @@ def lambda_handler(event, context):
         for item in result.get("Items", [])
     ]
     return _response(200, {"links": links})
+
+# Deployed by the pipeline
