@@ -45,23 +45,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - name: TEMPORARY, show what is being presented
-        run: |
-          echo "Role secret looks like:"
-          echo "${{ secrets.AWS_ROLE_ARN }}" | sed -E 's/[0-9]{12}/ACCOUNT/g' | sed 's/$/  (end)/'
-          python3 - <<'PY'
-          import os, json, base64, urllib.request
-          req = urllib.request.Request(
-              os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sts.amazonaws.com",
-              headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
-          tok = json.load(urllib.request.urlopen(req))["value"]
-          p = tok.split(".")[1]
-          p += "=" * (-len(p) % 4)
-          c = json.loads(base64.urlsafe_b64decode(p))
-          print("sub:", c.get("sub"))
-          print("aud:", c.get("aud"))
-          PY
-
+      
       - name: Sign in to AWS with the GitHub trust link
         uses: aws-actions/configure-aws-credentials@v4
         with:
