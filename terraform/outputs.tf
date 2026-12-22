@@ -10,3 +10,8 @@ output "user_pool_id" {
 output "app_client_id" {
   value = aws_cognito_user_pool_client.web.id
 }
+
+output "site_url" {
+  description = "Address of the web page (CloudFront)."
+  value       = "https://${aws_cloudfront_distribution.web.domain_name}"
+}
