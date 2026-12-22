@@ -17,13 +17,15 @@ sns = boto3.client(
     config=Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 2}),
 )
 
-LINKS_TABLE = "links"
-DEDUPE_TABLE = "click-dedupe"
+# Table names are settings so a second copy of the system can use its own tables.
+# With no setting, the original names are used.
+LINKS_TABLE = os.environ.get("LINKS_TABLE", "links")
+DEDUPE_TABLE = os.environ.get("DEDUPE_TABLE", "click-dedupe")
 DEDUPE_TTL_SECONDS = 24 * 60 * 60
 
 # Spike alert settings. With no topic configured, the alert step is skipped
 # and the function only counts clicks, as before.
-BUCKETS_TABLE = "click-buckets"
+BUCKETS_TABLE = os.environ.get("BUCKETS_TABLE", "click-buckets")
 BUCKET_SECONDS = 5 * 60
 BUCKET_TTL_SECONDS = 60 * 60
 SPIKE_TOPIC_ARN = os.environ.get("SPIKE_TOPIC_ARN", "")
