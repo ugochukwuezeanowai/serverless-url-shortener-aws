@@ -340,14 +340,14 @@ The median history across the build was 52 ms (stage 1), 54 ms (with WAF), 73 ms
 
 ### Cost
 
-Source: Cost Explorer, daily, grouped by service, charge type "Usage" only (the cost at normal prices), exact values read from the downloaded CSV. Days are UTC days. AWS marks the most recent days as estimated: Dec 21 was still an estimate when read, and Dec 22 had no data yet.
+Source: Cost Explorer, daily, grouped by service, charge type "Usage" only (the cost at normal prices), exact values read from the downloaded CSV. Days are UTC days. AWS marks the most recent days as estimated. Dec 21 was an estimate when first read and was read again on Dec 23, when it was final. Dec 22 is left out: it was still being updated, and it also holds the tests of the Terraform copy (phase 4).
 
 | Day | Total | WAF | API Gateway | DynamoDB | Bedrock | S3 | SNS | Firehose |
 |---|---|---|---|---|---|---|---|---|
 | Dec 18 | $0.0016 | none | none | none | none | $0.000005 | none | none |
 | Dec 19 | $0.00 | none | none | none | none | none | none | none |
 | Dec 20 | $0.0879 | $0.0838 | $0.0034 | $0.0001 | none | $0.0001 | none | none |
-| Dec 21 | $0.1575 | $0.1534 | $0.0013 | $0.0015 | $0.0008 | $0.0004 | $0.00008 | $0.00005 |
+| Dec 21 | $0.1978 | $0.1938 | $0.0013 | $0.0015 | $0.0008 | $0.0004 | $0.00008 | $0.00005 |
 
 Dec 18 is mostly $0.0014 of database charge from an earlier project, not from this one. Lambda, Cognito, CloudFront and SQS were exactly $0.00 in the export. Other lines that appeared were under a hundredth of a cent each.
 
@@ -363,7 +363,7 @@ What these give:
 - **API Gateway, about $0.0034 per 1,000 requests.** Dec 21: $0.0012775 for 372 requests. Dec 20: $0.003423 for the 993 requests left after taking out the 1,100 that the WAF blocked from the 2,093 counted. Both days give the same figure.
 - **Everything on the redirect and click path except the model** (API Gateway, DynamoDB, S3, SNS, Firehose): $0.0032518 on Dec 21 for 372 requests, which is $0.0087 per 1,000 requests. That day also holds the report runs, the evaluation runs and console browsing, so the true cost of a redirect alone is lower.
 - **One weekly report, about $0.00002.** The model's cost on Dec 21 was $0.000803 for 6,352 tokens, an average of about $0.000126 per 1,000 tokens. A real report used 124 input and 59 to 70 output tokens, about 190 in all. The mix of input to output on the day (about 2.1 to 1) is close to a report's (about 1.9 to 1), so the average is a fair estimate. This is a derived figure, not a separate bill line.
-- **WAF is $0.2373 of the $0.2470 total (96%).** It charges while nothing is happening. The Dec 20 figure covers part of a day, and Dec 21 was an estimate, so neither is a full-day price. A full-day WAF figure is to be added from a finished day.
+- **WAF is $0.2776 of the $0.2873 total for Dec 18 to 21 (97%).** It charges while nothing is happening. The Dec 20 figure covers part of a day, because the firewall was created that afternoon. Dec 21 is the first full day: $0.1938. That equals one web ACL at $5 a month plus one rule at $1 a month spread over December's 31 days ($0.1935 a day), plus $0.0002 for that day's 372 requests at $0.60 per million. So a firewall like this costs about $0.19 a day, or about $6 a month, whatever the traffic.
 - **The extra DynamoDB write for the spike counter** (stage 6) cannot be separated from the rest at this volume: DynamoDB was $0.0015 on the day it ran.
 
 ### Checked against the plan in the design document
@@ -379,7 +379,5 @@ What these give:
 
 ### Open items
 
-- A full-day WAF price from a finished day.
-- Re-read the Dec 21 and Dec 22 figures once AWS has finalised them, and update this section if they moved.
 - Final cost after the later phases, with the system running for longer.
 
