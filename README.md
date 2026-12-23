@@ -1,6 +1,6 @@
 # Serverless URL shortener on AWS
 
-**Result:** a URL shortener with no servers to manage that followed 50 of 50 test links in every one of three timed rounds (median 74, 84 and 76 ms), counts every click once, and emails a weekly report written by an AI model whose numbers matched the real totals in 25 of 25 test summaries. All the testing cost about $0.25 in usage at normal prices, 96% of it the web firewall (WAF). The services on the redirect and click path together cost under 1 cent per 1,000 requests. The whole system also rebuilds from code: 78 resources in one `terraform apply` in 3 min 26 s, removed again in 4 min 7 s.
+**Result:** a URL shortener with no servers to manage that followed 50 of 50 test links in every one of three timed rounds (median 74, 84 and 76 ms), counts every click once, and emails a weekly report written by an AI model whose numbers matched the real totals in 25 of 25 test summaries. All the testing cost about $0.29 in usage at normal prices, 97% of it the web firewall (WAF). The services on the redirect and click path together cost under 1 cent per 1,000 requests. The whole system also rebuilds from code: 78 resources in one `terraform apply` in 3 min 26 s, removed again in 4 min 7 s.
 
 Built on AWS in ca-central-1. A signed-in user creates short links, anyone can follow them, every click is counted without slowing the redirect, and once a week the system emails the owner a plain-English report on its own traffic. A second email warns when one link gets 20 clicks in 5 minutes.
 
@@ -106,10 +106,10 @@ Usage cost at normal prices from Cost Explorer for the whole test period.
 | Dec 18 | $0.0016 | none | $0.0016 (mostly a small leftover charge from an earlier project's database) |
 | Dec 19 | $0.00 | none | none |
 | Dec 20 | $0.0879 | $0.0838 | $0.0041 |
-| Dec 21 | $0.1575 | $0.1534 | $0.0041 |
-| **Dec 18 to 21** | **$0.2470** | **$0.2373** | **$0.0097** |
+| Dec 21 | $0.1978 | $0.1938 | $0.0041 |
+| **Dec 18 to 21** | **$0.2873** | **$0.2776** | **$0.0098** |
 
-- **WAF is 96% of the cost, and it is the only part that charges while nothing is happening.** On Dec 20 it ran for part of the day, and AWS's figure for Dec 21 was still an estimate when read, so these are not full-day prices.
+- **WAF is 97% of the cost, and it is the only part that charges while nothing is happening.** Dec 20 is a part day, because the firewall was created that afternoon. Dec 21 is the first full day: $0.1938. That is one web ACL at $5 a month plus one rule at $1 a month, spread over December's 31 days ($0.1935 a day), plus $0.0002 for that day's 372 requests. So the firewall costs about $0.19 a day, or about $6 a month, with or without traffic.
 - **Per request, the services on the redirect and click path together** (API Gateway, DynamoDB, S3, SNS, Firehose) cost $0.0033 for 372 requests on Dec 21, which is under 1 cent per 1,000. That figure includes everything those services did that day, so it overstates the redirect alone. API Gateway on its own came to about $0.0034 per 1,000 requests on both days measured.
 - **One weekly report costs about $0.00002.** On Dec 21 the model's cost was $0.0008 for 6,352 tokens (4,285 in, 2,067 out), and a real report uses about 190 tokens. At one report a week that is about a tenth of a cent a year.
 - Lambda, Cognito, CloudFront and SQS showed no cost at this volume.
