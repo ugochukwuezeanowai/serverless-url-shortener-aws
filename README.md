@@ -4,7 +4,7 @@
 
 Built on AWS in ca-central-1. A signed-in user creates short links, anyone can follow them, every click is counted without slowing the redirect, and once a week the system emails the owner a plain-English report on its own traffic. A second email warns when one link gets 20 clicks in 5 minutes.
 
-**Status:** all four phases are finished: the design, the console build with its measurements, the deploy pipeline and the Terraform rebuild. The final cleanup of the AWS account is next.
+**Status:** all four phases are finished: the design, the console build with its measurements, the deploy pipeline and the Terraform rebuild. Every number in this repo was measured while the system was running; the AWS resources were then removed to avoid ongoing cost.
 
 ## Architecture
 
